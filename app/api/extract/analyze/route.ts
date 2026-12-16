@@ -11,13 +11,13 @@ function extractJson(raw: string) {
   try {
     return JSON.parse(cleaned);
   } catch {
-    // JSON 앞뒤에 다른 설명이 있는 경우를 처리
+    // JSON 외의 설명이 포함된 경우 아래에서 추출
   }
 
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
 
-  if (start === -1 || end === -1 || end <= start) {
+  if (start === -1 || end <= start) {
     throw new Error("AI 응답에 JSON이 없습니다.");
   }
 
@@ -27,7 +27,6 @@ function extractJson(raw: string) {
 export async function POST(request: Request) {
   try {
     const body: { text?: unknown } = await request.json();
-
     const text =
       typeof body.text === "string" ? body.text.trim() : "";
 
@@ -57,7 +56,7 @@ export async function POST(request: Request) {
 
 사용자가 입력한 문장의 핵심 주장을 분석한다.
 반드시 JSON 객체 하나만 출력한다.
-JSON 이외의 설명, 인사말, Markdown은 절대 출력하지 마라.
+JSON 이외의 설명, 인사말, Markdown은 출력하지 마라.
 
 [판정 기준]
 
@@ -101,42 +100,42 @@ YELLOW (21~79점)
   "title": "주장 분석",
   "summary": "핵심 판정과 이유",
   "desc": "구체적인 분석 내용",
-  "tips": [
-    "확인할 사항 1",
-    "확인할 사항 2"
-  ]
+  "tips": ["확인할 사항 1", "확인할 사항 2"]
 }
 
-score는 반드시 0부터 100 사이의 숫자여야 한다.
+score는 0부터 100 사이의 숫자여야 한다.
 tips는 문자열 배열이어야 한다.`
           },
           {
             role: "user",
             content: text
           }
-        ]
+        ],
+        response_format: {
+          type: "json_object"
+        }
       }
-    ) as { response?: string };
+    ) as {
+      response?: string;
+      choices?: {
+        message?: {
+          content?: string;
+        };
+      }[];
+    };
 
-    const raw = output?.response;
+    console.log("AI 응답 구조:", JSON.stringify(output));
+
+    const raw =
+      output?.choices?.[0]?.message?.content ??
+      output?.response ??
+      "";
 
     if (typeof raw !== "string" || !raw.trim()) {
-      console.error("AI 빈 응답:", output);
-      throw new Error("AI가 빈 응답을 반환했습니다.");
+      throw new Error("AI 응답이 비어 있거나 지원하지 않는 형식입니다.");
     }
 
-    let parsed;
-
-    try {
-      parsed = extractJson(raw);
-    } catch (error) {
-      console.error("AI JSON 파싱 실패:", raw);
-      throw new Error(
-        error instanceof Error
-          ? error.message
-          : "AI 응답을 해석하지 못했습니다."
-      );
-    }
+    const parsed = extractJson(raw);
 
     const parsedScore = Number(parsed.score);
 
